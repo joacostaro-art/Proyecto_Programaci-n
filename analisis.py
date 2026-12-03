@@ -1,344 +1,473 @@
+import csv
+import os
+import pandas as pd
 import archivos
-#1. BUSCAR POR TEXTO
-def verificador_de_estado(): #Esta funcion pregunta al usuario si quiere volvera buscar
 
-    print("1. Salir de la busqueda.")
-    print("2. Volver a buscar.")
+RUTA_DATASET = "goals_completo.csv"
+RUTA_RESPALDO = "goals_pequeno.csv"
+COLUMNAS_NUMERICAS = (
+    "key_id",
+    "home_team",
+    "away_team",
+    "shirt_number",
+    "minute_regulation",
+    "minute_stoppage",
+    "own_goal",
+    "penalty",
+)
 
-    YN = input("Escribe un numero valido: ").strip().casefold() #pregunta al usuario que quiere hacer
-    if YN == "1":
-        return False 
-    elif YN == "2":
-        return True
-    else:
-        print("Comando no reconocido.")
-        return verificador_de_estado() # se llama a si mismo a que la respuesta sea valida
 
-def validar_termino(): #esta funcion limpia el texto que puso el usuario
-    while True:
-        termino = input("Que termino quieres buscar?: ").strip().casefold() #recibe y limpia la palabra que se busca
-        if not termino:
-            print("Por favor ingresa un término válido (no vacío).")
+def _reparar_codificacion(valor):
+    if not isinstance(valor, str):
+        return valor
+    for enc in ("cp1252", "latin1"):
+        try:
+            return valor.encode(enc).decode("utf-8")
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            continue
+    return valor
+
+
+def _limpiar_dataframe(df):
+    if df is None or df.empty:
+        return pd.DataFrame()
+    df_limpio = df.copy()
+    for col in df_limpio.columns:
+        if col in COLUMNAS_NUMERICAS:
+            df_limpio[col] = pd.to_numeric(df_limpio[col], errors="coerce").fillna(0).astype(int)
         else:
-            break
-    return termino
-  
-def impresor_fila(filas, termino = "SIN VALOR"):#funcion para imprimir las filas 
-    for fila in filas:
-        for celda in fila:
-            if termino in celda.casefold():
-                print("|", f"--> {celda} <--", end=" ")#imprime y señala la celda
-            else:
-                print("|", celda, end=" ") #imprime la celda sin señalar
-        print() # da espacio al imprimer el siguiene enunciado
-    print() 
-    return len(filas)
+            df_limpio[col] = (
+                df_limpio[col]
+                .fillna("")
+                .astype(str)
+                .str.strip()
+                .map(_reparar_codificacion)
+            )
+    return df_limpio
 
-def Buscar_Texto(columnas, filas):
-    estado = True # inicia con estado true para el bucle
 
-    while estado:
-        filasParaImprimir = []
-        termino = validar_termino() # lo que se busca
-        print() #espacio con la siguiene impresion
-        impresor_fila([columnas]) #imprime los encabezados
-        
-        #este bloque for desempaqueta las filas y revisa cada celda
-        for fila in filas: 
-            for celda in fila.values():
-                if termino in celda.casefold():
-                    filasParaImprimir.append(fila)
-                    break # detiene la revisión de esta fila para no meterla en la lista dos veces
-        conteo = impresor_fila([tuple(f.values()) for f in filasParaImprimir], termino) # imprime  todas las  filas que coincidan
-
-        print(f"Se encontraron {conteo} filas con el Termino '{termino}'.")
-        archivos.registrar_consulta(termino, conteo)
-        estado = verificador_de_estado() #funcion que define si el buscador se acaba o no
-    return filasParaImprimir #retorna la lista de los resultados encontrados
-
-#2. ESTADISTICAS BASICAS
-def estadisticas_basicas(columnas, filas):
-    """Función Obligatoria #2:
-    Lee y extrae del archivo CSV con la columna "minute_regulation" y 
-    cálcula el mínimo, máximo y promedio.
-    """
-    #Verificar que la columna exista y que la filas tambien lo tenga antes de continuar
-    if not ("minute_regulation" in columnas):
-        print("Error, no se encontró la columna.")
-        return None
-    #Variables acumuladoras:
-    TodosLosMinutos = []
-    
-    for fila in filas: #Recorrer dato por dato según la columna
-        valor_texto = fila.get("minute_regulation").strip()
-        if valor_texto != "": #Ignorar si hay algun dato vacio
+def cargar_dataset_pandas(ruta_documento=RUTA_DATASET, ruta_respaldo=RUTA_RESPALDO):
+    rutas = [r for r in (ruta_documento, ruta_respaldo) if r]
+    for ruta in rutas:
+        if os.path.exists(ruta):
             try:
-                valor_numerico = float(valor_texto) #Si llega a ver decimales, se convierte a float.
-                TodosLosMinutos.append(valor_numerico)  
-            except ValueError: #Si llega a ver un campo con texto, ignorarlo.
-                pass
+                df = pd.read_csv(ruta, encoding="utf-8")
+                if not df.empty:
+                    return _limpiar_dataframe(df)
+            except Exception:
+                continue
+    return pd.DataFrame()
 
-    #valida si recolecto datos
-    if not TodosLosMinutos:
-        print("Error, no se encontraron datos.")
-        return None
-    # Operaciones para hallar los datos
-    ordenados = sorted(TodosLosMinutos) #Ordena los numero de mayo a menor
-    valor_maximo = ordenados[-1]
-    valor_minimo = ordenados[0]
-    cantidad_datos = len(TodosLosMinutos)
 
-    #Mostrar resultados finales:
-    if cantidad_datos > 0:
-        promedio = sum(TodosLosMinutos) / cantidad_datos
-        print("\n" + "="*55)
-        print(" Máximo, Mínimo y Promedio: Minuto de anotación del gol")
-        print("="*55)
-        print(f" Total de datos procesados: {cantidad_datos}")
-        print(f" Minuto Máximo: {valor_maximo:.0f}'")
-        print(f" Minuto Mínimo: {valor_minimo:.0f}'")
-        print(f" Minuto Promedio: {promedio:.2f}'")
-        print("="*55)
-        return valor_minimo, valor_maximo, promedio
+def obtener_columnas_y_filas(df):
+    df_valido = _asegurar_dataframe(df)
+    if df_valido.empty:
+        return [], []
+    return list(df_valido.columns), df_valido.to_dict(orient="records")
+
+
+def _asegurar_dataframe(datos, filas=None):
+    if isinstance(datos, pd.DataFrame):
+        return datos
+    if filas is not None:
+        return _limpiar_dataframe(pd.DataFrame(filas))
+    if isinstance(datos, tuple) and len(datos) == 2:
+        return _limpiar_dataframe(pd.DataFrame(datos[1]))
+    if isinstance(datos, list):
+        return _limpiar_dataframe(pd.DataFrame(datos))
+    return pd.DataFrame()
+
+
+def _empaquetar_tabla(df):
+    if df is None or df.empty:
+        columnas = list(df.columns) if isinstance(df, pd.DataFrame) else []
+        return {
+            "columnas": columnas,
+            "filas": [],
+            "matriz": [],
+            "total": 0,
+        }
+    return {
+        "columnas": list(df.columns),
+        "filas": df.to_dict(orient="records"),
+        "matriz": df.astype(str).values.tolist(),
+        "total": int(len(df)),
+    }
+
+
+def obtener_opciones_filtros(datos, filas=None):
+    df = _asegurar_dataframe(datos, filas)
+    if df.empty:
+        return {
+            "torneos": [],
+            "selecciones": [],
+            "fases": [],
+            "periodos": [],
+            "tipos_gol": ["Todos", "Jugada regular", "Penalti", "Autogol"],
+            "minuto_min": 0,
+            "minuto_max": 120,
+        }
+    min_val = int(df["minute_regulation"].min()) if "minute_regulation" in df.columns else 0
+    max_val = int(df["minute_regulation"].max()) if "minute_regulation" in df.columns else 120
+    return {
+        "torneos": sorted(df["tournament_name"].replace("", pd.NA).dropna().unique().tolist()) if "tournament_name" in df.columns else [],
+        "selecciones": sorted(df["team_name"].replace("", pd.NA).dropna().unique().tolist()) if "team_name" in df.columns else [],
+        "fases": sorted(df["stage_name"].replace("", pd.NA).dropna().unique().tolist()) if "stage_name" in df.columns else [],
+        "periodos": sorted(df["match_period"].replace("", pd.NA).dropna().unique().tolist()) if "match_period" in df.columns else [],
+        "tipos_gol": ["Todos", "Jugada regular", "Penalti", "Autogol"],
+        "minuto_min": min_val,
+        "minuto_max": max_val,
+    }
+
+
+def buscar_texto(datos, termino="", columna=None, filas=None, registrar=True):
+    df = _asegurar_dataframe(datos, filas)
+    termino_limpio = str(termino).strip()
+    if df.empty or not termino_limpio:
+        resultado = _empaquetar_tabla(df.iloc[0:0] if not df.empty else df)
+        resultado["termino"] = termino_limpio
+        resultado["columna"] = columna if columna else "Todas"
+        return resultado
+
+    if columna and columna in df.columns and columna != "Todas":
+        mascara = df[columna].astype(str).str.contains(termino_limpio, case=False, na=False, regex=False)
     else:
-        print("No se encontraron datos numéricos.")
+        mascara = (
+            df.astype(str)
+            .apply(lambda col: col.str.contains(termino_limpio, case=False, na=False, regex=False))
+            .any(axis=1)
+        )
+
+    df_filtrado = df.loc[mascara].copy()
+    resultado = _empaquetar_tabla(df_filtrado)
+    resultado["termino"] = termino_limpio
+    resultado["columna"] = columna if columna else "Todas"
+
+    if registrar:
+        archivos.registrar_consulta(termino_limpio, resultado["total"])
+
+    return resultado
+
+
+Buscar_Texto = buscar_texto
+
+
+def filtrar_dataset(
+    datos,
+    torneo=None,
+    seleccion=None,
+    fase=None,
+    periodo=None,
+    tipo_gol=None,
+    minuto_min=None,
+    minuto_max=None,
+    texto=None,
+    columna_texto=None,
+    filas=None,
+):
+    df = _asegurar_dataframe(datos, filas)
+    if df.empty:
+        return _empaquetar_tabla(df)
+
+    mascara = pd.Series(True, index=df.index)
+
+    if torneo and torneo != "Todos" and "tournament_name" in df.columns:
+        mascara &= df["tournament_name"] == torneo
+
+    if seleccion and seleccion != "Todas" and "team_name" in df.columns:
+        mascara &= df["team_name"] == seleccion
+
+    if fase and fase != "Todas" and "stage_name" in df.columns:
+        mascara &= df["stage_name"] == fase
+
+    if periodo and periodo != "Todos" and "match_period" in df.columns:
+        mascara &= df["match_period"] == periodo
+
+    if tipo_gol and tipo_gol != "Todos":
+        if tipo_gol == "Penalti" and "penalty" in df.columns:
+            mascara &= pd.to_numeric(df["penalty"], errors="coerce").fillna(0) == 1
+        elif tipo_gol == "Autogol" and "own_goal" in df.columns:
+            mascara &= pd.to_numeric(df["own_goal"], errors="coerce").fillna(0) == 1
+        elif tipo_gol == "Jugada regular":
+            if "penalty" in df.columns:
+                mascara &= pd.to_numeric(df["penalty"], errors="coerce").fillna(0) == 0
+            if "own_goal" in df.columns:
+                mascara &= pd.to_numeric(df["own_goal"], errors="coerce").fillna(0) == 0
+
+    if minuto_min is not None and "minute_regulation" in df.columns:
+        minutos = pd.to_numeric(df["minute_regulation"], errors="coerce")
+        mascara &= minutos >= int(minuto_min)
+
+    if minuto_max is not None and "minute_regulation" in df.columns:
+        minutos = pd.to_numeric(df["minute_regulation"], errors="coerce")
+        mascara &= minutos <= int(minuto_max)
+
+    df_filtrado = df.loc[mascara].copy()
+
+    if texto and str(texto).strip():
+        return buscar_texto(df_filtrado, termino=texto, columna=columna_texto, registrar=False)
+
+    return _empaquetar_tabla(df_filtrado)
+
+
+def estadisticas_basicas(datos, filas=None):
+    df = _asegurar_dataframe(datos, filas)
+    if df.empty or "minute_regulation" not in df.columns:
         return None
-def generar_resumen_dataset(filas):
-    """
-    Genera un resumen global del dataset.
-    Retorna un diccionario con total de registros, selecciones únicas y estadísticas.
-    """
-    selecciones_unicas = set() # Uso de 'set' para evitar duplicados automáticamente
-    minutos_validos = []
-    
-    for fila in filas:
-        equipo = fila.get("team_name", "").strip()
-        if equipo:
-            selecciones_unicas.add(equipo)
-            
-        valor_minuto = fila.get("minute_regulation", "").strip()
-        if valor_minuto:
-            try:
-                minutos_validos.append(float(valor_minuto))
-            except ValueError:
-                pass # Ignorar celdas que no sean numéricas
-                    
-    
-    if minutos_validos:
-        maximo = max(minutos_validos)
-        minimo = min(minutos_validos)
-        promedio = sum(minutos_validos) / len(minutos_validos)
+
+    serie = pd.to_numeric(df["minute_regulation"], errors="coerce").dropna()
+    if serie.empty:
+        return None
+
+    return {
+        "total_datos": int(serie.count()),
+        "minimo": float(serie.min()),
+        "maximo": float(serie.max()),
+        "promedio": round(float(serie.mean()), 2),
+        "mediana": round(float(serie.median()), 2),
+        "desviacion_estandar": round(float(serie.std(ddof=0)), 2),
+    }
+
+
+def generar_resumen_dataset(datos, filas=None):
+    df = _asegurar_dataframe(datos, filas)
+    if df.empty:
+        return {
+            "total_registros_procesados": 0,
+            "total_selecciones_unicas": 0,
+            "total_torneos_unicos": 0,
+            "total_partidos_unicos": 0,
+            "lista_selecciones": [],
+            "estadisticas_minuto_gol": {
+                "maximo": 0,
+                "minimo": 0,
+                "promedio": 0,
+            },
+        }
+
+    if "team_name" in df.columns:
+        selecciones = sorted(df["team_name"].astype(str).str.strip().replace("", pd.NA).dropna().unique().tolist())
+    else:
+        selecciones = []
+
+    stats = estadisticas_basicas(df)
+    if stats:
+        maximo = round(stats["maximo"], 1)
+        minimo = round(stats["minimo"], 1)
+        promedio = round(stats["promedio"], 2)
     else:
         maximo = minimo = promedio = 0
 
-    
-    resumen = {
-        "total_registros_procesados": len(filas),
-        "total_selecciones_unicas": len(selecciones_unicas),
-        "lista_selecciones": sorted(list(selecciones_unicas)),
+    return {
+        "total_registros_procesados": int(len(df)),
+        "total_selecciones_unicas": int(len(selecciones)),
+        "total_torneos_unicos": int(df["tournament_name"].nunique()) if "tournament_name" in df.columns else 0,
+        "total_partidos_unicos": int(df["match_id"].nunique()) if "match_id" in df.columns else 0,
+        "lista_selecciones": selecciones,
         "estadisticas_minuto_gol": {
-            "maximo": round(maximo, 1),
-            "minimo": round(minimo, 1),
-            "promedio": round(promedio, 2)
-        }
+            "maximo": maximo,
+            "minimo": minimo,
+            "promedio": promedio,
+        },
     }
-    
-    return resumen
-# 3. AGRUPAR GOLES POR SELECCIÓN
-def agrupar_goles_por_seleccion(columnas, filas):
-    """
-    Agrupa y cuenta cuántos goles hay por cada seleccion nacional ordenados de mayor a menor
-    y calcula la proporción de penaltis frente a jugada en cancha"""
-    # Sin la columna del equipo no se puede agrupar
-    if "team_name" not in columnas:
-        print("Error: No se encontró la columna 'team_name'.")
-        return []
-
-    conteo_equipos = {}  # equipo -> cantidad de goles
-    penaltis = 0
-    jugada_regular = 0
-    autogoles = 0
-
-    for fila in filas:
-        # Contar el gol para el equipo de esta fila
-        equipo = fila.get("team_name", "").strip()
-        if equipo != "":
-            conteo_equipos[equipo] = conteo_equipos.get(equipo, 0) + 1
-
-        # Penalti o jugada regular (solo si el dataset trae esa columna)
-        if "penalty" in columnas:
-            if fila.get("penalty", "").strip() == "1":
-                penaltis += 1
-            else:
-                jugada_regular += 1
-
-        # Autogoles (solo si el dataset trae esa columna)
-        if "own_goal" in columnas:
-            if fila.get("own_goal", "").strip() == "1":
-                autogoles += 1
-
-    # Mayor a menor; si empatan, orden alfabético
-    ranking_equipos = sorted(conteo_equipos.items(), key=lambda par: (-par[1], par[0]))
-
-    print("\n" + "=" * 55)
-    print(" Conteo de Goles por Selección (De mayor a menor)  ")
-    print("=" * 55)
-    for posicion, (equipo, cantidad) in enumerate(ranking_equipos, start=1):
-        print(f" {posicion:2d}. {equipo:<18} : {cantidad} gol(es)")
-
-    if "penalty" in columnas:
-        total_goles = penaltis + jugada_regular
-        porc_pen = (penaltis / total_goles * 100) if total_goles > 0 else 0.0
-        porc_reg = (jugada_regular / total_goles * 100) if total_goles > 0 else 0.0
-        print("-" * 55)
-        print(" Comportamiento Penaltis vs. Jugada en Cancha:")
-        print(f" • Jugada regular : {jugada_regular} goles ({porc_reg:.1f}%)")
-        print(f" • Tiro penal     : {penaltis} gol(es) ({porc_pen:.1f}%)")
-        print(f" • Autogoles      : {autogoles} gol(es)")
-    print("=" * 55)
-    return ranking_equipos
-# 4. MEJOR EQUIPO DE LA HISTORIA  (migrado desde main.py)
-def contar_goles(columnas, filas):
-    """Recorre las filas y devuelve {equipo: total de goles}."""
-    # 'columnas' se conserva como parámetro para mantener la misma llamada
-    # que el resto de funciones: funcion(columnas, filas).
-    goles = {}  # aquí se acumula: equipo -> cantidad de goles
-
-    # Cada fila del CSV es UN gol, así que basta sumar 1 por fila
-    for fila in filas:
-        equipo = fila.get("team_name", "").strip()
-        if equipo:
-            # get(equipo, 0): si el equipo aún no está, empieza en 0
-            goles[equipo] = goles.get(equipo, 0) + 1
-
-    return goles
 
 
-def armar_marcadores(columnas, filas):
-    """Devuelve {id_partido: {equipo: goles en ese partido}}."""
-    partidos = {}  # id del partido -> marcador de ese partido
+def agrupar_goles_por_seleccion(datos, filas=None):
+    df = _asegurar_dataframe(datos, filas)
+    if df.empty or "team_name" not in df.columns:
+        return {
+            "ranking": [],
+            "selecciones": [],
+            "goles": [],
+            "jugada_regular": 0,
+            "penaltis": 0,
+            "autogoles": 0,
+            "total_goles": 0,
+            "porcentaje_jugada_regular": 0.0,
+            "porcentaje_penaltis": 0.0,
+            "porcentaje_autogoles": 0.0,
+        }
 
-    for fila in filas:
-        id_partido = fila.get("match_id", "").strip()
-        nombre_partido = fila.get("match_name", "").strip()
-        equipo = fila.get("team_name", "").strip()
+    equipos_validos = df["team_name"].astype(str).str.strip()
+    equipos_validos = equipos_validos[equipos_validos != ""]
+    conteo = equipos_validos.value_counts().reset_index()
+    conteo.columns = ["seleccion", "goles"]
+    conteo = conteo.sort_values(by=["goles", "seleccion"], ascending=[False, True]).reset_index(drop=True)
+    conteo["posicion"] = conteo.index + 1
 
-        # Sin estos tres datos no se puede armar el marcador
-        if not (id_partido and nombre_partido and equipo):
-            continue
+    ranking = conteo[["posicion", "seleccion", "goles"]].to_dict(orient="records")
+    selecciones = conteo["seleccion"].tolist()
+    goles = conteo["goles"].astype(int).tolist()
 
-        # Primera vez que vemos este partido: creamos su marcador
-        if id_partido not in partidos:
-            partidos[id_partido] = {}
-            # "Argentina vs Chile" -> ["Argentina", "Chile"]
-            # Ambos equipos arrancan en 0 para que el que pierda 0-2
-            # también aparezca en el marcador.
-            separador = " vs " if " vs " in nombre_partido else " v "
-            for nombre in nombre_partido.split(separador):
-                partidos[id_partido][nombre.strip()] = 0
+    total_goles = int(len(df))
+    penaltis = int((pd.to_numeric(df["penalty"], errors="coerce").fillna(0) == 1).sum()) if "penalty" in df.columns else 0
+    autogoles = int((pd.to_numeric(df["own_goal"], errors="coerce").fillna(0) == 1).sum()) if "own_goal" in df.columns else 0
+    jugada_regular = max(0, total_goles - penaltis - autogoles)
 
-        # Sumamos el gol de esta fila al equipo que lo anotó
-        partidos[id_partido][equipo] = partidos[id_partido].get(equipo, 0) + 1
+    porc_reg = round((jugada_regular / total_goles) * 100, 1) if total_goles > 0 else 0.0
+    porc_pen = round((penaltis / total_goles) * 100, 1) if total_goles > 0 else 0.0
+    porc_auto = round((autogoles / total_goles) * 100, 1) if total_goles > 0 else 0.0
+
+    return {
+        "ranking": ranking,
+        "selecciones": selecciones,
+        "goles": goles,
+        "jugada_regular": jugada_regular,
+        "penaltis": penaltis,
+        "autogoles": autogoles,
+        "total_goles": total_goles,
+        "porcentaje_jugada_regular": porc_reg,
+        "porcentaje_penaltis": porc_pen,
+        "porcentaje_autogoles": porc_auto,
+    }
+
+
+def contar_goles(datos, filas=None):
+    df = _asegurar_dataframe(datos, filas)
+    if df.empty or "team_name" not in df.columns:
+        return {}
+    equipos = df["team_name"].astype(str).str.strip()
+    equipos = equipos[equipos != ""]
+    conteo = equipos.value_counts()
+    return {str(equipo): int(cantidad) for equipo, cantidad in conteo.items()}
+
+
+def armar_marcadores(datos, filas=None):
+    df = _asegurar_dataframe(datos, filas)
+    requeridas = {"match_id", "match_name", "team_name"}
+    if df.empty or not requeridas.issubset(df.columns):
+        return {}
+
+    df_valido = df[["match_id", "match_name", "team_name"]].copy()
+    for col in ("match_id", "match_name", "team_name"):
+        df_valido[col] = df_valido[col].astype(str).str.strip()
+    df_valido = df_valido[
+        (df_valido["match_id"] != "")
+        & (df_valido["match_name"] != "")
+        & (df_valido["team_name"] != "")
+    ]
+    if df_valido.empty:
+        return {}
+
+    partidos = {}
+    unicos = df_valido[["match_id", "match_name"]].drop_duplicates("match_id")
+    for id_partido, nombre_partido in zip(unicos["match_id"], unicos["match_name"]):
+        separador = " vs " if " vs " in nombre_partido else " v "
+        partidos[id_partido] = {nombre.strip(): 0 for nombre in nombre_partido.split(separador)}
+
+    goles_partido = df_valido.groupby(["match_id", "team_name"]).size()
+    for (id_partido, equipo), cantidad in goles_partido.items():
+        partidos[id_partido][equipo] = int(cantidad)
 
     return partidos
 
 
 def contar_partidos_ganados(partidos):
-    """Gana el equipo que anotó más goles en cada partido. Devuelve {equipo: victorias}."""
-    ganados = {}  # equipo -> cantidad de partidos ganados
-
+    ganados = {}
     for marcador in partidos.values():
-        # Un partido válido tiene exactamente 2 equipos; si no, se ignora
         if len(marcador) != 2:
             continue
-
-        # items() da dos pares (equipo, goles); se reparten en 4 variables
         (equipo_a, goles_a), (equipo_b, goles_b) = marcador.items()
-
         if goles_a > goles_b:
             ganados[equipo_a] = ganados.get(equipo_a, 0) + 1
         elif goles_b > goles_a:
             ganados[equipo_b] = ganados.get(equipo_b, 0) + 1
-        # Si empatan no se suma nada: un empate no es victoria
-
     return ganados
 
 
 def armar_ranking(datos):
-    """Ordena de mayor a menor; si empatan, orden alfabético. Devuelve lista de (equipo, valor)."""
-    # datos.items() -> pares (equipo, valor)
-    # key: tupla (-valor, nombre). El signo menos hace que el valor
-    # se ordene de mayor a menor, y el nombre desempata alfabéticamente.
-    return sorted(datos.items(), key=lambda par: (-par[1], par[0]))
+    return sorted(
+        [(str(equipo), int(valor)) for equipo, valor in datos.items()],
+        key=lambda par: (-par[1], par[0]),
+    )
 
 
 def buscar_mejores(ranking):
-    """Devuelve la lista de equipos que comparten el primer puesto."""
-    # Si no hay datos, no hay mejores
     if not ranking:
         return []
-
-    # El primero del ranking tiene el valor más alto
     mejor_valor = ranking[0][1]
-
-    # Todos los equipos con ese mismo valor están empatados en el primer puesto
     return [equipo for equipo, valor in ranking if valor == mejor_valor]
 
 
-def mostrar_resultado(ranking, titulo):
-    """Imprime el top 5 y el mejor equipo (o el empate)."""
-    print(f"\nTop 5 por {titulo}:")
+def mejor_equipo(datos, criterio="goles", top_n=5, filas=None):
+    df = _asegurar_dataframe(datos, filas)
+    criterio_norm = str(criterio).strip().casefold()
 
-    # ranking[:5] toma solo los 5 primeros; start=1 numera desde 1
-    for posicion, (equipo, valor) in enumerate(ranking[:5], start=1):
-        print(f"{posicion}. {equipo}: {valor}")
-
-    mejores = buscar_mejores(ranking)
-    if len(mejores) == 1:
-        print(f"\nMejor equipo por {titulo}: {mejores[0]}")
-    elif len(mejores) > 1:
-        # Más de un equipo con el valor máximo -> hay empate
-        print(f"\nEmpate en {titulo} entre: {', '.join(mejores)}")
+    if criterio_norm in ("partidos ganados", "partidos_ganados", "victorias", "2"):
+        metricas = contar_partidos_ganados(armar_marcadores(df))
+        titulo = "partidos ganados"
     else:
-        print(f"\nNo hay datos suficientes para determinar el mejor en {titulo}.")
+        metricas = contar_goles(df)
+        titulo = "goles"
 
-    return mejores  # retorna la lista de mejores equipos obtenidos
+    ranking_tuplas = armar_ranking(metricas)
+    mejores = buscar_mejores(ranking_tuplas)
+    ranking_estructurado = [
+        {"posicion": idx, "equipo": equipo, "valor": valor, "criterio": titulo}
+        for idx, (equipo, valor) in enumerate(ranking_tuplas, start=1)
+    ]
+    top_estructurado = ranking_estructurado[:top_n]
+
+    return {
+        "criterio": titulo,
+        "ranking": ranking_estructurado,
+        "top": top_estructurado,
+        "equipos_top": [item["equipo"] for item in top_estructurado],
+        "valores_top": [item["valor"] for item in top_estructurado],
+        "mejores": mejores,
+        "es_empate": len(mejores) > 1,
+    }
 
 
-def mejor_equipo(columnas, filas):
-    """
-    Pregunta si el mejor equipo se define por goles o por partidos ganados
-    y muestra el top 5 con el equipo ganador.
-    Devuelve un diccionario con la última consulta hecha (o None si no hizo ninguna).
-    """
-    # Los datos no cambian, así que se calculan una sola vez (fuera del menú)
-    goles = contar_goles(columnas, filas)
-    ganados = contar_partidos_ganados(armar_marcadores(columnas, filas))
+def goles_por_torneo(datos, filas=None):
+    df = _asegurar_dataframe(datos, filas)
+    if df.empty or "tournament_name" not in df.columns:
+        return {"etiquetas": [], "valores": [], "filas": []}
+    serie = df["tournament_name"].astype(str).str.strip()
+    serie = serie[serie != ""].value_counts()
+    df_res = serie.reset_index()
+    df_res.columns = ["torneo", "goles"]
+    return {
+        "etiquetas": df_res["torneo"].tolist(),
+        "valores": df_res["goles"].astype(int).tolist(),
+        "filas": df_res.to_dict(orient="records"),
+    }
 
-    resultado = None  # se llena cuando el usuario hace una consulta válida
 
-    # Menú que se repite hasta que el usuario elija volver
-    while True:
-        print("\n¿Qué hace a una selección la mejor?")
-        print("1. Cantidad de goles")
-        print("2. Partidos ganados")
-        print("3. Volver al menú principal")
-        opcion = input("Elige una opción (1-3): ").strip()
+def goles_por_periodo(datos, filas=None):
+    df = _asegurar_dataframe(datos, filas)
+    if df.empty or "match_period" not in df.columns:
+        return {"etiquetas": [], "valores": [], "filas": []}
+    serie = df["match_period"].astype(str).str.strip()
+    serie = serie[serie != ""].value_counts()
+    df_res = serie.reset_index()
+    df_res.columns = ["periodo", "goles"]
+    return {
+        "etiquetas": df_res["periodo"].tolist(),
+        "valores": df_res["goles"].astype(int).tolist(),
+        "filas": df_res.to_dict(orient="records"),
+    }
 
-        if opcion == "3":
-            break  # sale del menú y vuelve al programa principal
-        elif opcion == "1":
-            datos, titulo = goles, "goles"
-        elif opcion == "2":
-            datos, titulo = ganados, "partidos ganados"
-        else:
-            print("Opción no válida. Ingresa 1, 2 o 3.")
-            continue  # vuelve a mostrar el menú
 
-        # Con el criterio elegido: ordenar, mostrar y guardar el resultado
-        ranking = armar_ranking(datos)
-        mejores = mostrar_resultado(ranking, titulo)
-        resultado = {"criterio": titulo, "ranking": ranking,
-                     "mejores": mejores}
+def obtener_historial_consultas(ruta_historial="historial.csv"):
+    columnas = ["Fecha y Hora", "Consulta", "Resultados"]
+    if not os.path.exists(ruta_historial):
+        return {"columnas": columnas, "filas": [], "matriz": [], "total": 0}
+    registros = []
+    try:
+        with open(ruta_historial, mode="r", encoding="utf-8") as archivo:
+            lector = csv.reader(archivo)
+            for fila in lector:
+                if len(fila) >= 3:
+                    registros.append(
+                        {
+                            "Fecha y Hora": fila[0],
+                            "Consulta": fila[1],
+                            "Resultados": fila[2],
+                        }
+                    )
+    except Exception:
+        return {"columnas": columnas, "filas": [], "matriz": [], "total": 0}
 
-    return resultado
+    df_hist = pd.DataFrame(registros, columns=columnas)
+    return _empaquetar_tabla(df_hist)

@@ -1,277 +1,659 @@
-"""
-DATALAB - EXPLORADOR DE GOLES DEL MUNDIAL (Entrega 2: Analizador)
-
-División de Trabajo:
-Integrante 1: carga del dataset con csv y guardado/lectura de archivos (archivos.py).
-Integrante 2: historial de consultas (archivos.py).
-Integrante 3: análisis y estructuras de datos (analisis.py).
-Integrante 4: funcionalidad opcional: resumen del dataset (analisis.py).
-Integrante 5: menú principal, integración y control de flujo (main.py).
-Integrante 6: README, video, diagrama de flujo de datos y contribuciones.
-
-Este archivo SOLO maneja la conversación con el usuario (menú, preguntas y
-mensajes). Todo el análisis está en analisis.py y toda la lectura/escritura
-de archivos está en archivos.py.
-"""
 import json
 import os
+import sys
+from PyQt5.QtCore import Qt
+from PyQt5.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QComboBox,
+    QFileDialog,
+    QFormLayout,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QSplitter,
+    QTabWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+import matplotlib.pyplot as plt
 
-import archivos
 import analisis
+import archivos
 
-RUTA_DATASET = "goals_completo.csv"   # dataset completo (200+ registros)
-RUTA_RESPALDO = "goals_pequeno.csv"   # se usa solo si no existe el completo
-RUTA_RESUMEN = "resumen.json"         # se genera solo al iniciar el programa
-
-# Archivos que el usuario NO puede sobrescribir al guardar un resultado
-ARCHIVOS_PROTEGIDOS = (RUTA_DATASET.lower(), RUTA_RESPALDO.lower(),
-                       RUTA_RESUMEN.lower(), "historial.csv")
-
-
-# ---------------------------------------------------------------
-# Menú y preguntas básicas
-# ---------------------------------------------------------------
-def cargar_menu():
-    """Imprime el menú principal en consola."""
-    print("\n" + "=" * 55)
-    print("   DATALAB - EXPLORADOR DE GOLES DEL MUNDIAL   ")
-    print("=" * 55)
-    print("1. Buscar registros por texto (Texto)")
-    print("2. Ver estadísticas básicas del minuto de los goles")
-    print("3. Agrupar goles por Selección (Categoría)")
-    print("4. Analizar criterios del 'Mejor Equipo de la Historia'")
-    print("5. Ver resumen del dataset")
-    print("6. Recuperar un resultado guardado")
-    print("7. Ver historial de Consultas")
-    print("8. Salir")
-    print("=" * 55)
-    return True  # retorna True tras desplegar el menú en consola
+RUTA_DATASET = "goals_completo.csv"
+RUTA_RESPALDO = "goals_pequeno.csv"
+RUTA_RESUMEN = "resumen.json"
+ARCHIVOS_PROTEGIDOS = (
+    RUTA_DATASET.lower(),
+    RUTA_RESPALDO.lower(),
+    RUTA_RESUMEN.lower(),
+    "historial.csv",
+)
 
 
-def pedir_si_no(pregunta):
-    """Pregunta hasta recibir s/n. Retorna True si el usuario responde que sí."""
-    while True:
-        respuesta = input(f"{pregunta} (s/n): ").strip().lower()
-        if respuesta in ("s", "si", "sí"):
-            return True
-        if respuesta in ("n", "no"):
-            return False
-        print(" Responde con s o n.")
+class PanelGrafico(FigureCanvas):
+    def __init__(self, parent=None):
+        self.figura, self.ejes = plt.subplots(figsize=(6, 4), dpi=100)
+        super().__init__(self.figura)
+        self.setParent(parent)
+
+    def graficar_barras(self, etiquetas, valores, titulo, etiqueta_x, etiqueta_y):
+        self.ejes.clear()
+        if etiquetas and valores:
+            barras = self.ejes.bar(etiquetas, valores, color="#1f4e78")
+            self.ejes.set_title(titulo, fontsize=11, fontweight="bold")
+            self.ejes.set_xlabel(etiqueta_x)
+            self.ejes.set_ylabel(etiqueta_y)
+            self.ejes.tick_params(axis="x", rotation=30)
+            self.ejes.bar_label(barras, padding=2, fontsize=8)
+        else:
+            self.ejes.set_title("Sin datos para graficar")
+        self.figura.tight_layout()
+        self.draw()
 
 
-# ---------------------------------------------------------------
-# Carga del dataset y resumen inicial
-# ---------------------------------------------------------------
+class DataLabGUI(QMainWindow):
+    def __init__(self, df, resumen):
+        super().__init__()
+        self.df = df
+        self.resumen = resumen
+        self.resultado_actual = analisis.filtrar_dataset(self.df)
+        self.opciones = analisis.obtener_opciones_filtros(self.df)
+
+        self.setWindowTitle("DataLab - Explorador de Goles del Mundial (E3)")
+        self.resize(1280, 780)
+        self._aplicar_estilos()
+        self._construir_interfaz()
+        self._cargar_datos_iniciales()
+
+    def _aplicar_estilos(self):
+        self.setStyleSheet(
+            """
+            QMainWindow { background-color: #f4f6f9; }
+            QGroupBox {
+                font-weight: bold;
+                border: 1px solid #cfd8dc;
+                border-radius: 6px;
+                margin-top: 10px;
+                padding-top: 10px;
+                background-color: #ffffff;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 10px;
+                padding: 0 5px;
+                color: #1f4e78;
+            }
+            QPushButton {
+                background-color: #1f4e78;
+                color: #ffffff;
+                border: none;
+                border-radius: 4px;
+                padding: 6px 14px;
+                font-weight: bold;
+            }
+            QPushButton:hover { background-color: #163a5c; }
+            QPushButton#btnSecundario {
+                background-color: #546e7a;
+            }
+            QPushButton#btnSecundario:hover {
+                background-color: #37474f;
+            }
+            QTableWidget {
+                background-color: #ffffff;
+                gridline-color: #e0e0e0;
+                selection-background-color: #d0e2f2;
+                selection-color: #000000;
+            }
+            QHeaderView::section {
+                background-color: #1f4e78;
+                color: #ffffff;
+                padding: 5px;
+                font-weight: bold;
+                border: 1px solid #163a5c;
+            }
+            """
+        )
+
+    def _construir_interfaz(self):
+        contenedor = QWidget()
+        layout_principal = QVBoxLayout(contenedor)
+
+        encabezado = QLabel("DATALAB - EXPLORADOR DE GOLES DE LA COPA MUNDIAL")
+        encabezado.setAlignment(Qt.AlignCenter)
+        encabezado.setStyleSheet(
+            "font-size: 18px; font-weight: bold; color: #1f4e78; padding: 8px;"
+        )
+        layout_principal.addWidget(encabezado)
+
+        self.pestanas = QTabWidget()
+        self.pestanas.addTab(self._crear_tab_explorador(), "Explorador y Filtros")
+        self.pestanas.addTab(self._crear_tab_estadisticas(), "Estadísticas y Resumen")
+        self.pestanas.addTab(self._crear_tab_rankings(), "Rankings y Mejor Equipo")
+        self.pestanas.addTab(self._crear_tab_historial(), "Historial y Recuperar")
+        layout_principal.addWidget(self.pestanas)
+
+        self.setCentralWidget(contenedor)
+
+    def _crear_tab_explorador(self):
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        grupo_filtros = QGroupBox("Búsqueda por Texto y Filtros Dinámicos")
+        grid = QGridLayout(grupo_filtros)
+
+        self.input_busqueda = QLineEdit()
+        self.input_busqueda.setPlaceholderText("Buscar jugador, selección, torneo, partido...")
+        self.combo_columna = QComboBox()
+        self.combo_columna.addItem("Todas")
+        if not self.df.empty:
+            self.combo_columna.addItems(list(self.df.columns))
+
+        self.combo_torneo = QComboBox()
+        self.combo_torneo.addItem("Todos")
+        self.combo_torneo.addItems(self.opciones["torneos"])
+
+        self.combo_seleccion = QComboBox()
+        self.combo_seleccion.addItem("Todas")
+        self.combo_seleccion.addItems(self.opciones["selecciones"])
+
+        self.combo_fase = QComboBox()
+        self.combo_fase.addItem("Todas")
+        self.combo_fase.addItems(self.opciones["fases"])
+
+        self.combo_periodo = QComboBox()
+        self.combo_periodo.addItem("Todos")
+        self.combo_periodo.addItems(self.opciones["periodos"])
+
+        self.combo_tipo_gol = QComboBox()
+        self.combo_tipo_gol.addItems(self.opciones["tipos_gol"])
+
+        self.spin_min_inicio = QSpinBox()
+        self.spin_min_inicio.setRange(0, 150)
+        self.spin_min_inicio.setValue(self.opciones["minuto_min"])
+
+        self.spin_min_fin = QSpinBox()
+        self.spin_min_fin.setRange(0, 150)
+        self.spin_min_fin.setValue(self.opciones["minuto_max"])
+
+        grid.addWidget(QLabel("Texto:"), 0, 0)
+        grid.addWidget(self.input_busqueda, 0, 1, 1, 3)
+        grid.addWidget(QLabel("Columna:"), 0, 4)
+        grid.addWidget(self.combo_columna, 0, 5)
+
+        grid.addWidget(QLabel("Torneo:"), 1, 0)
+        grid.addWidget(self.combo_torneo, 1, 1)
+        grid.addWidget(QLabel("Selección:"), 1, 2)
+        grid.addWidget(self.combo_seleccion, 1, 3)
+        grid.addWidget(QLabel("Fase:"), 1, 4)
+        grid.addWidget(self.combo_fase, 1, 5)
+
+        grid.addWidget(QLabel("Periodo:"), 2, 0)
+        grid.addWidget(self.combo_periodo, 2, 1)
+        grid.addWidget(QLabel("Tipo de Gol:"), 2, 2)
+        grid.addWidget(self.combo_tipo_gol, 2, 3)
+        grid.addWidget(QLabel("Minuto (Desde / Hasta):"), 2, 4)
+
+        layout_minutos = QHBoxLayout()
+        layout_minutos.addWidget(self.spin_min_inicio)
+        layout_minutos.addWidget(self.spin_min_fin)
+        grid.addLayout(layout_minutos, 2, 5)
+
+        barra_botones = QHBoxLayout()
+        btn_aplicar = QPushButton("Buscar / Aplicar Filtros")
+        btn_aplicar.clicked.connect(self._aplicar_filtros_explorador)
+        btn_limpiar = QPushButton("Limpiar Filtros")
+        btn_limpiar.setObjectName("btnSecundario")
+        btn_limpiar.clicked.connect(self._limpiar_filtros_explorador)
+        btn_export_csv = QPushButton("Exportar CSV")
+        btn_export_csv.clicked.connect(
+            lambda: self._exportar_datos("busqueda_filtrada", self.resultado_actual["filas"], self.resultado_actual["filas"], "csv")
+        )
+        btn_export_json = QPushButton("Exportar JSON")
+        btn_export_json.clicked.connect(
+            lambda: self._exportar_datos("busqueda_filtrada", self.resultado_actual["filas"], self.resultado_actual["filas"], "json")
+        )
+
+        self.lbl_conteo_explorador = QLabel("Registros encontrados: 0")
+        self.lbl_conteo_explorador.setStyleSheet("font-weight: bold; color: #1f4e78;")
+
+        barra_botones.addWidget(btn_aplicar)
+        barra_botones.addWidget(btn_limpiar)
+        barra_botones.addWidget(btn_export_csv)
+        barra_botones.addWidget(btn_export_json)
+        barra_botones.addStretch()
+        barra_botones.addWidget(self.lbl_conteo_explorador)
+
+        grid.addLayout(barra_botones, 3, 0, 1, 6)
+        layout.addWidget(grupo_filtros)
+
+        self.tabla_explorador = self._crear_tabla_base()
+        layout.addWidget(self.tabla_explorador)
+        return tab
+
+    def _crear_tab_estadisticas(self):
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        grupo_resumen = QGroupBox("Resumen Global del Dataset (Guardado en resumen.json)")
+        form_resumen = QFormLayout(grupo_resumen)
+        self.lbl_total_reg = QLabel("-")
+        self.lbl_sel_unicas = QLabel("-")
+        self.lbl_tor_unicos = QLabel("-")
+        self.lbl_par_unicos = QLabel("-")
+        form_resumen.addRow("Total de registros procesados:", self.lbl_total_reg)
+        form_resumen.addRow("Selecciones únicas:", self.lbl_sel_unicas)
+        form_resumen.addRow("Torneos únicos:", self.lbl_tor_unicos)
+        form_resumen.addRow("Partidos únicos:", self.lbl_par_unicos)
+
+        grupo_stats = QGroupBox("Estadísticas Básicas del Minuto de Regulación")
+        form_stats = QFormLayout(grupo_stats)
+        self.lbl_stat_total = QLabel("-")
+        self.lbl_stat_min = QLabel("-")
+        self.lbl_stat_max = QLabel("-")
+        self.lbl_stat_prom = QLabel("-")
+        self.lbl_stat_med = QLabel("-")
+        self.lbl_stat_std = QLabel("-")
+        form_stats.addRow("Total de datos numéricos:", self.lbl_stat_total)
+        form_stats.addRow("Minuto mínimo:", self.lbl_stat_min)
+        form_stats.addRow("Minuto máximo:", self.lbl_stat_max)
+        form_stats.addRow("Minuto promedio:", self.lbl_stat_prom)
+        form_stats.addRow("Minuto mediana:", self.lbl_stat_med)
+        form_stats.addRow("Desviación estándar:", self.lbl_stat_std)
+
+        barra_acciones = QHBoxLayout()
+        btn_stats_global = QPushButton("Calcular sobre Dataset Completo")
+        btn_stats_global.clicked.connect(lambda: self._actualizar_estadisticas(usar_filtro=False))
+        btn_stats_filtro = QPushButton("Calcular sobre Filtro Actual")
+        btn_stats_filtro.setObjectName("btnSecundario")
+        btn_stats_filtro.clicked.connect(lambda: self._actualizar_estadisticas(usar_filtro=True))
+        btn_guardar_stats = QPushButton("Exportar Estadísticas (JSON)")
+        btn_guardar_stats.clicked.connect(self._exportar_estadisticas_actuales)
+
+        barra_acciones.addWidget(btn_stats_global)
+        barra_acciones.addWidget(btn_stats_filtro)
+        barra_acciones.addWidget(btn_guardar_stats)
+        barra_acciones.addStretch()
+
+        layout.addWidget(grupo_resumen)
+        layout.addWidget(grupo_stats)
+        layout.addLayout(barra_acciones)
+        layout.addStretch()
+        return tab
+
+    def _crear_tab_rankings(self):
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        grupo_ctrl = QGroupBox("Criterios de Agrupación y Mejor Equipo de la Historia")
+        barra = QHBoxLayout(grupo_ctrl)
+
+        self.combo_criterio = QComboBox()
+        self.combo_criterio.addItems(
+            [
+                "Mejor equipo por cantidad de goles",
+                "Mejor equipo por partidos ganados",
+                "Agrupación de goles y tipos de anotación",
+            ]
+        )
+        self.spin_top_n = QSpinBox()
+        self.spin_top_n.setRange(3, 30)
+        self.spin_top_n.setValue(10)
+
+        btn_calcular = QPushButton("Generar Ranking")
+        btn_calcular.clicked.connect(self._actualizar_rankings)
+        btn_export_rank_csv = QPushButton("Exportar Ranking CSV")
+        btn_export_rank_csv.clicked.connect(self._exportar_ranking_csv)
+        btn_export_rank_json = QPushButton("Exportar Ranking JSON")
+        btn_export_rank_json.clicked.connect(self._exportar_ranking_json)
+
+        barra.addWidget(QLabel("Criterio:"))
+        barra.addWidget(self.combo_criterio)
+        barra.addWidget(QLabel("Top Gráfico:"))
+        barra.addWidget(self.spin_top_n)
+        barra.addWidget(btn_calcular)
+        barra.addWidget(btn_export_rank_csv)
+        barra.addWidget(btn_export_rank_json)
+        barra.addStretch()
+
+        layout.addWidget(grupo_ctrl)
+
+        self.lbl_resultado_destacado = QLabel("")
+        self.lbl_resultado_destacado.setStyleSheet(
+            "font-size: 13px; font-weight: bold; color: #1f4e78; padding: 6px; background-color: #e8f0fe; border-radius: 4px;"
+        )
+        layout.addWidget(self.lbl_resultado_destacado)
+
+        divisor = QSplitter(Qt.Horizontal)
+        self.tabla_rankings = self._crear_tabla_base()
+        self.panel_grafico = PanelGrafico(self)
+        divisor.addWidget(self.tabla_rankings)
+        divisor.addWidget(self.panel_grafico)
+        divisor.setSizes([560, 680])
+
+        layout.addWidget(divisor)
+        return tab
+
+    def _crear_tab_historial(self):
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        divisor = QSplitter(Qt.Horizontal)
+
+        grupo_hist = QGroupBox("Historial de Consultas (historial.csv)")
+        layout_hist = QVBoxLayout(grupo_hist)
+        btn_recargar_hist = QPushButton("Actualizar Historial")
+        btn_recargar_hist.clicked.connect(self._cargar_historial)
+        self.tabla_historial = self._crear_tabla_base()
+        layout_hist.addWidget(btn_recargar_hist)
+        layout_hist.addWidget(self.tabla_historial)
+
+        grupo_rec = QGroupBox("Recuperar Resultado Guardado (.csv o .json)")
+        layout_rec = QVBoxLayout(grupo_rec)
+        btn_abrir_archivo = QPushButton("Seleccionar Archivo Guardado...")
+        btn_abrir_archivo.clicked.connect(self._recuperar_archivo_guardado)
+        self.visor_recuperado = QTextEdit()
+        self.visor_recuperado.setReadOnly(True)
+        layout_rec.addWidget(btn_abrir_archivo)
+        layout_rec.addWidget(self.visor_recuperado)
+
+        divisor.addWidget(grupo_hist)
+        divisor.addWidget(grupo_rec)
+        divisor.setSizes([600, 640])
+
+        layout.addWidget(divisor)
+        return tab
+
+    def _crear_tabla_base(self):
+        tabla = QTableWidget()
+        tabla.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        tabla.setSelectionBehavior(QAbstractItemView.SelectRows)
+        tabla.setAlternatingRowColors(True)
+        tabla.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        return tabla
+
+    def _poblar_tabla(self, tabla, columnas, matriz):
+        tabla.clear()
+        tabla.setColumnCount(len(columnas))
+        tabla.setHorizontalHeaderLabels([str(c) for c in columnas])
+        tabla.setRowCount(len(matriz))
+        for fila_idx, fila in enumerate(matriz):
+            for col_idx, valor in enumerate(fila):
+                tabla.setItem(fila_idx, col_idx, QTableWidgetItem(str(valor)))
+
+    def _cargar_datos_iniciales(self):
+        self._poblar_tabla(
+            self.tabla_explorador,
+            self.resultado_actual["columnas"],
+            self.resultado_actual["matriz"],
+        )
+        self.lbl_conteo_explorador.setText(
+            f"Registros encontrados: {self.resultado_actual['total']}"
+        )
+        self._actualizar_estadisticas(usar_filtro=False)
+        self._actualizar_rankings()
+        self._cargar_historial()
+
+    def _aplicar_filtros_explorador(self):
+        texto = self.input_busqueda.text().strip()
+        columna = self.combo_columna.currentText()
+        torneo = self.combo_torneo.currentText()
+        seleccion = self.combo_seleccion.currentText()
+        fase = self.combo_fase.currentText()
+        periodo = self.combo_periodo.currentText()
+        tipo_gol = self.combo_tipo_gol.currentText()
+        min_inicio = self.spin_min_inicio.value()
+        min_fin = self.spin_min_fin.value()
+
+        if min_inicio > min_fin:
+            QMessageBox.warning(
+                self,
+                "Rango inválido",
+                "El minuto inicial no puede ser mayor que el minuto final.",
+            )
+            return
+
+        self.resultado_actual = analisis.filtrar_dataset(
+            self.df,
+            torneo=torneo,
+            seleccion=seleccion,
+            fase=fase,
+            periodo=periodo,
+            tipo_gol=tipo_gol,
+            minuto_min=min_inicio,
+            minuto_max=min_fin,
+            texto=texto,
+            columna_texto=columna,
+        )
+
+        if texto:
+            archivos.registrar_consulta(texto, self.resultado_actual["total"])
+            self._cargar_historial()
+
+        self._poblar_tabla(
+            self.tabla_explorador,
+            self.resultado_actual["columnas"],
+            self.resultado_actual["matriz"],
+        )
+        self.lbl_conteo_explorador.setText(
+            f"Registros encontrados: {self.resultado_actual['total']}"
+        )
+
+    def _limpiar_filtros_explorador(self):
+        self.input_busqueda.clear()
+        self.combo_columna.setCurrentIndex(0)
+        self.combo_torneo.setCurrentIndex(0)
+        self.combo_seleccion.setCurrentIndex(0)
+        self.combo_fase.setCurrentIndex(0)
+        self.combo_periodo.setCurrentIndex(0)
+        self.combo_tipo_gol.setCurrentIndex(0)
+        self.spin_min_inicio.setValue(self.opciones["minuto_min"])
+        self.spin_min_fin.setValue(self.opciones["minuto_max"])
+        self._aplicar_filtros_explorador()
+
+    def _actualizar_estadisticas(self, usar_filtro=False):
+        if usar_filtro and self.resultado_actual["filas"]:
+            resumen = analisis.generar_resumen_dataset(self.resultado_actual["filas"])
+            stats = analisis.estadisticas_basicas(self.resultado_actual["filas"])
+        else:
+            resumen = self.resumen
+            stats = analisis.estadisticas_basicas(self.df)
+
+        self.stats_actuales = stats or {}
+        self.lbl_total_reg.setText(str(resumen["total_registros_procesados"]))
+        self.lbl_sel_unicas.setText(str(resumen["total_selecciones_unicas"]))
+        self.lbl_tor_unicos.setText(str(resumen.get("total_torneos_unicos", "-")))
+        self.lbl_par_unicos.setText(str(resumen.get("total_partidos_unicos", "-")))
+
+        if stats:
+            self.lbl_stat_total.setText(str(stats["total_datos"]))
+            self.lbl_stat_min.setText(f"{stats['minimo']:.0f}'")
+            self.lbl_stat_max.setText(f"{stats['maximo']:.0f}'")
+            self.lbl_stat_prom.setText(f"{stats['promedio']:.2f}'")
+            self.lbl_stat_med.setText(f"{stats['mediana']:.2f}'")
+            self.lbl_stat_std.setText(f"{stats['desviacion_estandar']:.2f}'")
+        else:
+            for lbl in (
+                self.lbl_stat_total,
+                self.lbl_stat_min,
+                self.lbl_stat_max,
+                self.lbl_stat_prom,
+                self.lbl_stat_med,
+                self.lbl_stat_std,
+            ):
+                lbl.setText("Sin datos")
+
+    def _exportar_estadisticas_actuales(self):
+        if not getattr(self, "stats_actuales", None):
+            QMessageBox.information(self, "Sin datos", "No hay estadísticas para exportar.")
+            return
+        self._exportar_datos("estadisticas", [self.stats_actuales], self.stats_actuales, "json")
+
+    def _actualizar_rankings(self):
+        idx = self.combo_criterio.currentIndex()
+        top_n = self.spin_top_n.value()
+
+        if idx == 0:
+            res = analisis.mejor_equipo(self.df, criterio="goles", top_n=top_n)
+            self.ranking_export_tabla = res["ranking"]
+            self.ranking_export_json = res
+            columnas = ["Posición", "Selección", "Goles", "Criterio"]
+            matriz = [[r["posicion"], r["equipo"], r["valor"], r["criterio"]] for r in res["ranking"]]
+            self._poblar_tabla(self.tabla_rankings, columnas, matriz)
+            ganadores = ", ".join(res["mejores"]) if res["mejores"] else "Sin datos"
+            etiqueta_ganador = "Empate en el primer lugar" if res["es_empate"] else "Mejor selección por goles"
+            self.lbl_resultado_destacado.setText(f"{etiqueta_ganador}: {ganadores}")
+            self.panel_grafico.graficar_barras(
+                res["equipos_top"],
+                res["valores_top"],
+                f"Top {top_n} Selecciones por Goles",
+                "Selección",
+                "Goles",
+            )
+            archivos.registrar_consulta("mejor equipo por goles", len(res["ranking"]))
+        elif idx == 1:
+            res = analisis.mejor_equipo(self.df, criterio="partidos ganados", top_n=top_n)
+            self.ranking_export_tabla = res["ranking"]
+            self.ranking_export_json = res
+            columnas = ["Posición", "Selección", "Partidos Ganados", "Criterio"]
+            matriz = [[r["posicion"], r["equipo"], r["valor"], r["criterio"]] for r in res["ranking"]]
+            self._poblar_tabla(self.tabla_rankings, columnas, matriz)
+            ganadores = ", ".join(res["mejores"]) if res["mejores"] else "Sin datos"
+            etiqueta_ganador = "Empate en el primer lugar" if res["es_empate"] else "Mejor selección por partidos ganados"
+            self.lbl_resultado_destacado.setText(f"{etiqueta_ganador}: {ganadores}")
+            self.panel_grafico.graficar_barras(
+                res["equipos_top"],
+                res["valores_top"],
+                f"Top {top_n} Selecciones por Partidos Ganados",
+                "Selección",
+                "Victorias",
+            )
+            archivos.registrar_consulta("mejor equipo por partidos ganados", len(res["ranking"]))
+        else:
+            agr = analisis.agrupar_goles_por_seleccion(self.df)
+            self.ranking_export_tabla = agr["ranking"]
+            self.ranking_export_json = agr
+            columnas = ["Posición", "Selección", "Goles"]
+            matriz = [[r["posicion"], r["seleccion"], r["goles"]] for r in agr["ranking"]]
+            self._poblar_tabla(self.tabla_rankings, columnas, matriz)
+            self.lbl_resultado_destacado.setText(
+                f"Total goles: {agr['total_goles']} | Jugada regular: {agr['jugada_regular']} ({agr['porcentaje_jugada_regular']}%) | "
+                f"Penaltis: {agr['penaltis']} ({agr['porcentaje_penaltis']}%) | Autogoles: {agr['autogoles']} ({agr['porcentaje_autogoles']}%)"
+            )
+            self.panel_grafico.graficar_barras(
+                agr["selecciones"][:top_n],
+                agr["goles"][:top_n],
+                f"Top {top_n} Goles por Selección",
+                "Selección",
+                "Goles",
+            )
+            archivos.registrar_consulta("goles por selección", len(agr["ranking"]))
+
+        self._cargar_historial()
+
+    def _exportar_ranking_csv(self):
+        datos = getattr(self, "ranking_export_tabla", [])
+        self._exportar_datos("ranking_selecciones", datos, datos, "csv")
+
+    def _exportar_ranking_json(self):
+        datos = getattr(self, "ranking_export_json", {})
+        self._exportar_datos("ranking_selecciones", [], datos, "json")
+
+    def _exportar_datos(self, sugerido, tabla, datos_json, formato):
+        if (formato == "csv" and not tabla) or (formato == "json" and not datos_json):
+            QMessageBox.information(self, "Sin datos", "No hay resultados para guardar.")
+            return
+
+        filtro = "Archivos CSV (*.csv)" if formato == "csv" else "Archivos JSON (*.json)"
+        ruta, _ = QFileDialog.getSaveFileName(self, "Guardar Resultado", sugerido, filtro)
+        if not ruta:
+            return
+
+        if os.path.basename(ruta).lower() in ARCHIVOS_PROTEGIDOS:
+            QMessageBox.warning(
+                self,
+                "Archivo protegido",
+                "No se puede sobrescribir un archivo base del sistema.",
+            )
+            return
+
+        if formato == "csv":
+            if not ruta.lower().endswith(".csv"):
+                ruta += ".csv"
+            ok = archivos.guardar_resultado_csv(ruta, tabla)
+        else:
+            if not ruta.lower().endswith(".json"):
+                ruta += ".json"
+            ok = archivos.guardar_resultado_json(ruta, datos_json)
+
+        if ok:
+            QMessageBox.information(self, "Guardado", f"Archivo guardado en:\n{ruta}")
+        else:
+            QMessageBox.critical(self, "Error", "No se pudo guardar el archivo.")
+
+    def _cargar_historial(self):
+        hist = analisis.obtener_historial_consultas()
+        self._poblar_tabla(self.tabla_historial, hist["columnas"], hist["matriz"])
+
+    def _recuperar_archivo_guardado(self):
+        ruta, _ = QFileDialog.getOpenFileName(
+            self,
+            "Recuperar Resultado Guardado",
+            "",
+            "Resultados (*.csv *.json)",
+        )
+        if not ruta:
+            return
+
+        datos = archivos.cargar_resultado_anterior(ruta)
+        if datos is None:
+            QMessageBox.warning(self, "Error", "No se pudo cargar el archivo seleccionado.")
+            return
+
+        texto_formateado = json.dumps(datos, ensure_ascii=False, indent=2)
+        self.visor_recuperado.setPlainText(texto_formateado)
+        cantidad = len(datos["filas"]) if isinstance(datos, dict) and "filas" in datos else (len(datos) if isinstance(datos, list) else 1)
+        archivos.registrar_consulta("recuperar " + os.path.basename(ruta), cantidad)
+        self._cargar_historial()
+
+
 def cargar_datos():
-    """Carga el dataset completo (o el pequeño si no existe). Retorna (columnas, filas)."""
-    columnas, filas = archivos.cargar_dataset(RUTA_DATASET)
-    if not filas:
-        print(f" Aviso: se usará '{RUTA_RESPALDO}' porque no se pudo leer '{RUTA_DATASET}'.")
-        columnas, filas = archivos.cargar_dataset(RUTA_RESPALDO)
-    return columnas, filas
+    return analisis.cargar_dataset_pandas(RUTA_DATASET, RUTA_RESPALDO)
 
 
-def generar_resumen_inicial(filas):
-    """Genera el resumen del dataset y lo guarda en resumen.json. Retorna el resumen."""
-    resumen = analisis.generar_resumen_dataset(filas)
+def generar_resumen_inicial(df):
+    resumen = analisis.generar_resumen_dataset(df)
     archivos.guardar_resultado_json(RUTA_RESUMEN, resumen)
     return resumen
 
 
-# ---------------------------------------------------------------
-# Guardar resultados (Funcionalidad obligatoria 1)
-# ---------------------------------------------------------------
-def pedir_ruta_guardado(sugerido, extension):
-    """Pide el nombre del archivo. Retorna la ruta final o None si se cancela."""
-    nombre = input(f" Nombre del archivo (Enter = {sugerido}{extension}): ").strip()
-    if not nombre:
-        nombre = sugerido
-
-    # Se le quita cualquier extensión escrita y se pone la del formato elegido
-    ruta = os.path.splitext(nombre)[0] + extension
-
-    if ruta.lower() in ARCHIVOS_PROTEGIDOS:
-        print(f" '{ruta}' es un archivo del programa y no se puede sobrescribir.")
-        return None
-    if os.path.exists(ruta) and not pedir_si_no(f" '{ruta}' ya existe. ¿Sobrescribir?"):
-        return None
-    return ruta
-
-
-def preguntar_si_guardar(sugerido, tabla, datos):
-    """
-    Pregunta si se guarda el resultado en CSV o JSON.
-    tabla: lista de diccionarios (para CSV, con encabezados).
-    datos: lo que se escribe en JSON.
-    """
-    if not pedir_si_no("\n ¿Desea guardar este resultado en un archivo?"):
-        return
-
-    print(" Formato: 1. CSV   2. JSON")
-    formato = input(" Elija el formato (1-2): ").strip()
-
-    if formato == "1":
-        ruta = pedir_ruta_guardado(sugerido, ".csv")
-        if ruta:
-            archivos.guardar_resultado_csv(ruta, tabla)
-    elif formato == "2":
-        ruta = pedir_ruta_guardado(sugerido, ".json")
-        if ruta:
-            archivos.guardar_resultado_json(ruta, datos)
-    else:
-        print(" Formato no válido. No se guardó nada.")
-
-
-# ---------------------------------------------------------------
-# Convertir resultados a tablas (listas de diccionarios) para guardarlos
-# ---------------------------------------------------------------
-def ranking_a_tabla(ranking, nombre_equipo, nombre_valor):
-    """Convierte [(equipo, valor), ...] en [{'posicion':1, nombre_equipo:..., nombre_valor:...}, ...]."""
-    return [{"posicion": i, nombre_equipo: equipo, nombre_valor: valor}
-            for i, (equipo, valor) in enumerate(ranking, start=1)]
-
-
-# ---------------------------------------------------------------
-# Opciones del menú
-# ---------------------------------------------------------------
-def opcion_buscar(columnas, filas):
-    """Opción 1: búsqueda por texto. Buscar_Texto ya registra cada búsqueda en el historial."""
-    print("\n--- BÚSQUEDA POR TEXTO ---")
-    encontradas = analisis.Buscar_Texto(columnas, filas)  # diccionarios de la última búsqueda
-    if encontradas:
-        print(f"\n Última búsqueda: {len(encontradas)} registros.")
-        preguntar_si_guardar("busqueda", encontradas, encontradas)
-
-
-def opcion_estadisticas(columnas, filas):
-    """Opción 2: estadísticas básicas del minuto del gol."""
-    print("\n--- ESTADÍSTICAS BÁSICAS DEL MINUTO DE REGULACIÓN ---")
-    resultado = analisis.estadisticas_basicas(columnas, filas)
-    if resultado is None:  # no hubo datos o faltó la columna
-        return
-    minimo, maximo, promedio = resultado
-    datos = {"minimo": minimo, "maximo": maximo, "promedio": round(promedio, 2)}
-
-    archivos.registrar_consulta("estadísticas minuto de gol", 1)
-    preguntar_si_guardar("estadisticas", [datos], datos)
-
-
-def opcion_agrupar(columnas, filas):
-    """Opción 3: goles por selección."""
-    print("\n--- AGRUPACIÓN POR SELECCIÓN (CATEGORÍA) ---")
-    ranking = analisis.agrupar_goles_por_seleccion(columnas, filas)
-    if not ranking:
-        return
-    tabla = ranking_a_tabla(ranking, "seleccion", "goles")
-
-    archivos.registrar_consulta("goles por selección", len(ranking))
-    preguntar_si_guardar("goles_por_seleccion", tabla, tabla)
-
-
-def opcion_mejor_equipo(columnas, filas):
-    """Opción 4: mejor equipo de la historia (el submenú está en analisis.py)."""
-    print("\n--- ANÁLISIS CRITERIOS MEJOR EQUIPO DE LA HISTORIA ---")
-    resultado = analisis.mejor_equipo(columnas, filas)  # última consulta o None
-    if resultado is None:  # el usuario volvió sin consultar nada
-        return
-    tabla = ranking_a_tabla(resultado["ranking"], "equipo", "valor")
-    for fila in tabla:
-        fila["criterio"] = resultado["criterio"]
-    datos = {"criterio": resultado["criterio"],
-             "mejores": resultado["mejores"],
-             "ranking": ranking_a_tabla(resultado["ranking"], "equipo", "valor")}
-
-    archivos.registrar_consulta("mejor equipo por " + resultado["criterio"],
-                                len(resultado["ranking"]))
-    preguntar_si_guardar("mejor_equipo", tabla, datos)
-
-
-def opcion_resumen(resumen):
-    """Opción 5: muestra el resumen generado al iniciar (ya está guardado en resumen.json)."""
-    print("\n--- RESUMEN DEL DATASET ---")
-    print(f" Total de registros       : {resumen['total_registros_procesados']}")
-    print(f" Selecciones únicas       : {resumen['total_selecciones_unicas']}")
-    print(f" Minuto del gol (máximo)  : {resumen['estadisticas_minuto_gol']['maximo']}")
-    print(f" Minuto del gol (mínimo)  : {resumen['estadisticas_minuto_gol']['minimo']}")
-    print(f" Minuto del gol (promedio): {resumen['estadisticas_minuto_gol']['promedio']}")
-    print(f" (Guardado automáticamente en {RUTA_RESUMEN})")
-    archivos.registrar_consulta("resumen del dataset", 1)
-
-
-def mostrar_recuperado(datos):
-    """Muestra un resultado recuperado. Retorna cuántos elementos tenía."""
-    if isinstance(datos, dict) and "filas" in datos:  # CSV: {"columnas": [...], "filas": [...]}
-        filas = datos["filas"]
-        print(f"\n Columnas: {', '.join(datos['columnas'])}")
-        for fila in filas[:5]:
-            print("  |", " | ".join(fila.values()))
-        if len(filas) > 5:
-            print(f"  ... y {len(filas) - 5} filas más")
-        return len(filas)
-
-    # JSON: se muestra con formato; si es muy largo se recorta
-    lineas = json.dumps(datos, ensure_ascii=False, indent=2).split("\n")
-    print()
-    for linea in lineas[:40]:
-        print(" ", linea)
-    if len(lineas) > 40:
-        print(f"  ... ({len(lineas) - 40} líneas más)")
-    return len(datos) if isinstance(datos, list) else 1
-
-
-def opcion_recuperar():
-    """Opción 6: recupera un resultado guardado antes, sin reprocesar el dataset."""
-    print("\n--- RECUPERAR UN RESULTADO GUARDADO ---")
-    ruta = input(" Nombre del archivo (.csv o .json): ").strip()
-    if not ruta:
-        print(" No escribiste ningún nombre.")
-        return
-    datos = archivos.cargar_resultado_anterior(ruta)
-    if datos is None:  # archivos.py ya explicó el error
-        return
-    cantidad = mostrar_recuperado(datos)
-    archivos.registrar_consulta("recuperar " + ruta, cantidad)
-
-
-# ---------------------------------------------------------------
-# Función principal
-# ---------------------------------------------------------------
-def ejecutar_code():
-    """Carga los datos, genera el resumen y mantiene el menú hasta que el usuario salga."""
-    columnas, filas = cargar_datos()
-    if not filas:
-        print(" Error: no se pudo cargar ningún dataset. Verifique que el archivo esté en la carpeta.")
-        return False
-    print(f" Dataset cargado exitosamente: {len(filas)} registros cargados.")
-
-    resumen = generar_resumen_inicial(filas)  # resumen.json automático al iniciar
-
-    while True:  # el menú se repite hasta que el usuario elija salir
-        cargar_menu()
-        opcion = input(" Seleccione una opción (1-8): ").strip()
-
-        if opcion == "1":
-            opcion_buscar(columnas, filas)
-        elif opcion == "2":
-            opcion_estadisticas(columnas, filas)
-        elif opcion == "3":
-            opcion_agrupar(columnas, filas)
-        elif opcion == "4":
-            opcion_mejor_equipo(columnas, filas)
-        elif opcion == "5":
-            opcion_resumen(resumen)
-        elif opcion == "6":
-            opcion_recuperar()
-        elif opcion == "7":
-            archivos.historial_consultas()
-        elif opcion == "8":
-            print("\n Saliendo del sistema DataLab. ¡Hasta luego!")
-            break
-        else:
-            print(" Opción no válida. Por favor, ingrese un número del 1 al 8.")
-
-    return True  # retorna True al finalizar la ejecución de manera exitosa
+def iniciar_gui():
+    df = cargar_datos()
+    resumen = generar_resumen_inicial(df)
+    app = QApplication(sys.argv)
+    if df.empty:
+        QMessageBox.critical(
+            None,
+            "Error de carga",
+            f"No se pudo cargar '{RUTA_DATASET}' ni '{RUTA_RESPALDO}'.",
+        )
+        return 1
+    ventana = DataLabGUI(df, resumen)
+    ventana.show()
+    return app.exec_()
 
 
 if __name__ == "__main__":
-    ejecutar_code()
+    sys.exit(iniciar_gui())
