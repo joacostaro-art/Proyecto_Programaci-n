@@ -50,10 +50,16 @@ def actualizar_grafico_barras(lienzos, selecciones, goles, titulo="Top Seleccion
     canvas.draw()
 
 
-def actualizar_grafico_lineas(lienzos, etiquetas, valores, titulo="Evolución de Goles por Mundial"):
+def actualizar_grafico_lineas(
+    lienzos,
+    etiquetas,
+    valores,
+    anio_inicio=1930,
+    anio_fin=2022,
+    titulo="Evolución de Goles por Mundial",
+):
     """
-    Dibuja o actualiza el gráfico de líneas en el segundo lienzo
-    conectado con analisis.goles_por_torneo(df).
+    Dibuja o actualiza el gráfico de líneas filtrando por el rango de años elegido.
     """
     ax = lienzos["ax_lineas"]
     fig = lienzos["fig_lineas"]
@@ -63,24 +69,39 @@ def actualizar_grafico_lineas(lienzos, etiquetas, valores, titulo="Evolución de
 
     if etiquetas and valores:
         pares_ordenados = sorted(zip(etiquetas, valores), key=lambda par: par[0])
-        torneos = [par[0][:4] for par in pares_ordenados]
-        goles = [par[1] for par in pares_ordenados]
 
-        ax.plot(
-            torneos,
-            goles,
-            color="#10B981",
-            marker="o",
-            linewidth=2,
-            markersize=5,
-            label="Goles por edición",
-        )
-        ax.set_title(titulo, fontsize=11, fontweight="bold", color="#1f4e78")
-        ax.set_xlabel("Año del Mundial", fontsize=9)
-        ax.set_ylabel("Total de Goles", fontsize=9)
-        ax.tick_params(axis="x", rotation=45, labelsize=8)
-        ax.grid(True, linestyle="--", alpha=0.4)
-        ax.legend(fontsize=8)
+        # Filtramos según el rango de años seleccionado en la interfaz
+        torneos = []
+        goles = []
+        for etiqueta, total in pares_ordenados:
+            anio = int(etiqueta[:4])
+            if anio_inicio <= anio <= anio_fin:
+                torneos.append(str(anio))
+                goles.append(total)
+
+        if torneos and goles:
+            ax.plot(
+                torneos,
+                goles,
+                color="#10B981",
+                marker="o",
+                linewidth=2,
+                markersize=5,
+                label="Goles por edición",
+            )
+            ax.set_title(
+                f"{titulo} ({anio_inicio}-{anio_fin})",
+                fontsize=11,
+                fontweight="bold",
+                color="#1f4e78",
+            )
+            ax.set_xlabel("Año del Mundial", fontsize=9)
+            ax.set_ylabel("Total de Goles", fontsize=9)
+            ax.tick_params(axis="x", rotation=45, labelsize=8)
+            ax.grid(True, linestyle="--", alpha=0.4)
+            ax.legend(fontsize=8)
+        else:
+            ax.set_title("Sin mundiales en ese rango de años", fontsize=11)
     else:
         ax.set_title("Sin datos para graficar", fontsize=11)
 
