@@ -31,6 +31,7 @@ import matplotlib.pyplot as plt
 
 import analisis
 import archivos
+import graficos
 
 RUTA_DATASET = "goals_completo.csv"
 RUTA_RESPALDO = "goals_pequeno.csv"
@@ -338,8 +339,11 @@ class DataLabGUI(QMainWindow):
 
         divisor = QSplitter(Qt.Horizontal)
         self.tabla_rankings = self._crear_tabla_base()
-        self.panel_grafico = PanelGrafico(self)
+        self.lienzos_graficos = graficos.crear_lienzos_graficos()
         divisor.addWidget(self.tabla_rankings)
+        divisor.addWidget(self.lienzos_graficos["canvas_barras"])
+        divisor.addWidget(self.lienzos_graficos["canvas_lineas"])
+        divisor.setSizes([420, 430, 430])
         divisor.addWidget(self.panel_grafico)
         divisor.setSizes([560, 680])
 
@@ -552,12 +556,12 @@ class DataLabGUI(QMainWindow):
                 f"Total goles: {agr['total_goles']} | Jugada regular: {agr['jugada_regular']} ({agr['porcentaje_jugada_regular']}%) | "
                 f"Penaltis: {agr['penaltis']} ({agr['porcentaje_penaltis']}%) | Autogoles: {agr['autogoles']} ({agr['porcentaje_autogoles']}%)"
             )
-            self.panel_grafico.graficar_barras(
-                agr["selecciones"][:top_n],
-                agr["goles"][:top_n],
-                f"Top {top_n} Goles por Selección",
-                "Selección",
-                "Goles",
+            torneos = analisis.goles_por_torneo(self.df)
+            graficos.actualizar_grafico_lineas(
+                self.lienzos_graficos,
+                torneos["etiquetas"],
+                torneos["valores"],
+                "Evolución Histórica de Goles por Mundial",
             )
             archivos.registrar_consulta("goles por selección", len(agr["ranking"]))
 
