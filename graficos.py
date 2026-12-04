@@ -1,21 +1,18 @@
-import sys
-from PyQt5.QtWidgets import QApplication, QWidget, QVBoxLayout, QHBoxLayout
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 import matplotlib.pyplot as plt
-import analisis
 
 
 def crear_lienzos_graficos():
     """
     Crea las dos figuras de Matplotlib y sus respectivos lienzos (FigureCanvas)
-    para incrustarlos en PyQt5 usando únicamente funciones y diccionarios.
+    para incrustarlos en la interfaz de PyQt5 usando únicamente funciones.
     """
     # Gráfico 1: Barras (Top selecciones)
-    fig_barras, ax_barras = plt.subplots(figsize=(6, 4), dpi=100)
+    fig_barras, ax_barras = plt.subplots(figsize=(5.5, 4), dpi=100)
     canvas_barras = FigureCanvas(fig_barras)
 
     # Gráfico 2: Líneas (Evolución de goles por torneo)
-    fig_lineas, ax_lineas = plt.subplots(figsize=(6, 4), dpi=100)
+    fig_lineas, ax_lineas = plt.subplots(figsize=(5.5, 4), dpi=100)
     canvas_lineas = FigureCanvas(fig_lineas)
 
     return {
@@ -31,7 +28,6 @@ def crear_lienzos_graficos():
 def actualizar_grafico_barras(lienzos, selecciones, goles, titulo="Top Selecciones por Goles"):
     """
     Dibuja o actualiza el gráfico de barras en el primer lienzo.
-    Recibe dos listas limpias: selecciones (eje X) y goles (eje Y).
     """
     ax = lienzos["ax_barras"]
     fig = lienzos["fig_barras"]
@@ -54,10 +50,10 @@ def actualizar_grafico_barras(lienzos, selecciones, goles, titulo="Top Seleccion
     canvas.draw()
 
 
-def actualizar_grafico_lineas(lienzos, etiquetas, valores, titulo="Evolución de Goles por Torneo"):
+def actualizar_grafico_lineas(lienzos, etiquetas, valores, titulo="Evolución de Goles por Mundial"):
     """
-    Dibuja o actualiza el gráfico de líneas en el segundo lienzo.
-    Se conecta directamente con analisis.goles_por_torneo(df).
+    Dibuja o actualiza el gráfico de líneas en el segundo lienzo
+    conectado con analisis.goles_por_torneo(df).
     """
     ax = lienzos["ax_lineas"]
     fig = lienzos["fig_lineas"]
@@ -66,9 +62,8 @@ def actualizar_grafico_lineas(lienzos, etiquetas, valores, titulo="Evolución de
     ax.clear()
 
     if etiquetas and valores:
-        # Ordenamos cronológicamente los torneos (ej. '1930 FIFA World Cup' -> '2022 FIFA World Cup')
         pares_ordenados = sorted(zip(etiquetas, valores), key=lambda par: par[0])
-        torneos = [par[0].replace(" FIFA World Cup", "") for par in pares_ordenados]
+        torneos = [par[0][:4] for par in pares_ordenados]
         goles = [par[1] for par in pares_ordenados]
 
         ax.plot(
@@ -81,7 +76,7 @@ def actualizar_grafico_lineas(lienzos, etiquetas, valores, titulo="Evolución de
             label="Goles por edición",
         )
         ax.set_title(titulo, fontsize=11, fontweight="bold", color="#1f4e78")
-        ax.set_xlabel("Edición del Mundial", fontsize=9)
+        ax.set_xlabel("Año del Mundial", fontsize=9)
         ax.set_ylabel("Total de Goles", fontsize=9)
         ax.tick_params(axis="x", rotation=45, labelsize=8)
         ax.grid(True, linestyle="--", alpha=0.4)
