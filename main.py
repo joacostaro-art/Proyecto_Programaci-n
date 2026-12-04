@@ -290,6 +290,15 @@ class DataLabGUI(QMainWindow):
         self.spin_top_n.setRange(3, 30)
         self.spin_top_n.setValue(10)
 
+        # Nuevos controles de rango de años para el gráfico de líneas
+        self.spin_anio_inicio = QSpinBox()
+        self.spin_anio_inicio.setRange(1930, 2026)
+        self.spin_anio_inicio.setValue(1930)
+
+        self.spin_anio_fin = QSpinBox()
+        self.spin_anio_fin.setRange(1930, 2026)
+        self.spin_anio_fin.setValue(2022)
+
         btn_calcular = QPushButton("Generar Ranking y Gráficos")
         btn_calcular.clicked.connect(self._actualizar_rankings)
         btn_export_rank_csv = QPushButton("Exportar Ranking CSV")
@@ -299,8 +308,12 @@ class DataLabGUI(QMainWindow):
 
         barra.addWidget(QLabel("Criterio:"))
         barra.addWidget(self.combo_criterio)
-        barra.addWidget(QLabel("Top Gráfico:"))
+        barra.addWidget(QLabel("Top:"))
         barra.addWidget(self.spin_top_n)
+        barra.addWidget(QLabel("Años:"))
+        barra.addWidget(self.spin_anio_inicio)
+        barra.addWidget(QLabel("-"))
+        barra.addWidget(self.spin_anio_fin)
         barra.addWidget(btn_calcular)
         barra.addWidget(btn_export_rank_csv)
         barra.addWidget(btn_export_rank_json)
@@ -482,6 +495,17 @@ class DataLabGUI(QMainWindow):
         self._exportar_datos("estadisticas", [self.stats_actuales], self.stats_actuales, "json")
 
     def _actualizar_rankings(self):
+        anio_inicio = self.spin_anio_inicio.value()
+        anio_fin = self.spin_anio_fin.value()
+
+        if anio_inicio > anio_fin:
+            QMessageBox.warning(
+                self,
+                "Rango de años inválido",
+                "El año inicial no puede ser mayor que el año final.",
+            )
+            return
+
         idx = self.combo_criterio.currentIndex()
         top_n = self.spin_top_n.value()
 
@@ -543,7 +567,9 @@ class DataLabGUI(QMainWindow):
             self.lienzos_graficos,
             torneos["etiquetas"],
             torneos["valores"],
-            "Evolución Histórica de Goles por Mundial",
+            anio_inicio=anio_inicio,
+            anio_fin=anio_fin,
+            titulo="Evolución de Goles por Mundial",
         )
 
         self._cargar_historial()
