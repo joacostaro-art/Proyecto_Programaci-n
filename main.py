@@ -26,8 +26,6 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
-import matplotlib.pyplot as plt
 
 import analisis
 import archivos
@@ -44,27 +42,6 @@ ARCHIVOS_PROTEGIDOS = (
 )
 
 
-class PanelGrafico(FigureCanvas):
-    def __init__(self, parent=None):
-        self.figura, self.ejes = plt.subplots(figsize=(6, 4), dpi=100)
-        super().__init__(self.figura)
-        self.setParent(parent)
-
-    def graficar_barras(self, etiquetas, valores, titulo, etiqueta_x, etiqueta_y):
-        self.ejes.clear()
-        if etiquetas and valores:
-            barras = self.ejes.bar(etiquetas, valores, color="#1f4e78")
-            self.ejes.set_title(titulo, fontsize=11, fontweight="bold")
-            self.ejes.set_xlabel(etiqueta_x)
-            self.ejes.set_ylabel(etiqueta_y)
-            self.ejes.tick_params(axis="x", rotation=30)
-            self.ejes.bar_label(barras, padding=2, fontsize=8)
-        else:
-            self.ejes.set_title("Sin datos para graficar")
-        self.figura.tight_layout()
-        self.draw()
-
-
 class DataLabGUI(QMainWindow):
     def __init__(self, df, resumen):
         super().__init__()
@@ -74,7 +51,7 @@ class DataLabGUI(QMainWindow):
         self.opciones = analisis.obtener_opciones_filtros(self.df)
 
         self.setWindowTitle("DataLab - Explorador de Goles del Mundial (E3)")
-        self.resize(1280, 780)
+        self.resize(1320, 780)
         self._aplicar_estilos()
         self._construir_interfaz()
         self._cargar_datos_iniciales()
@@ -142,7 +119,7 @@ class DataLabGUI(QMainWindow):
         self.pestanas = QTabWidget()
         self.pestanas.addTab(self._crear_tab_explorador(), "Explorador y Filtros")
         self.pestanas.addTab(self._crear_tab_estadisticas(), "Estadísticas y Resumen")
-        self.pestanas.addTab(self._crear_tab_rankings(), "Rankings y Mejor Equipo")
+        self.pestanas.addTab(self._crear_tab_rankings(), "Rankings y Gráficos")
         self.pestanas.addTab(self._crear_tab_historial(), "Historial y Recuperar")
         layout_principal.addWidget(self.pestanas)
 
@@ -298,7 +275,7 @@ class DataLabGUI(QMainWindow):
         tab = QWidget()
         layout = QVBoxLayout(tab)
 
-        grupo_ctrl = QGroupBox("Criterios de Agrupación y Mejor Equipo de la Historia")
+        grupo_ctrl = QGroupBox("Criterios de Agrupación, Mejor Equipo y Visualización")
         barra = QHBoxLayout(grupo_ctrl)
 
         self.combo_criterio = QComboBox()
@@ -313,7 +290,7 @@ class DataLabGUI(QMainWindow):
         self.spin_top_n.setRange(3, 30)
         self.spin_top_n.setValue(10)
 
-        btn_calcular = QPushButton("Generar Ranking")
+        btn_calcular = QPushButton("Generar Ranking y Gráficos")
         btn_calcular.clicked.connect(self._actualizar_rankings)
         btn_export_rank_csv = QPushButton("Exportar Ranking CSV")
         btn_export_rank_csv.clicked.connect(self._exportar_ranking_csv)
@@ -340,12 +317,11 @@ class DataLabGUI(QMainWindow):
         divisor = QSplitter(Qt.Horizontal)
         self.tabla_rankings = self._crear_tabla_base()
         self.lienzos_graficos = graficos.crear_lienzos_graficos()
+
         divisor.addWidget(self.tabla_rankings)
         divisor.addWidget(self.lienzos_graficos["canvas_barras"])
         divisor.addWidget(self.lienzos_graficos["canvas_lineas"])
-        divisor.setSizes([420, 430, 430])
-        divisor.addWidget(self.panel_grafico)
-        divisor.setSizes([560, 680])
+        divisor.setSizes([380, 460, 460])
 
         layout.addWidget(divisor)
         return tab
@@ -519,12 +495,11 @@ class DataLabGUI(QMainWindow):
             ganadores = ", ".join(res["mejores"]) if res["mejores"] else "Sin datos"
             etiqueta_ganador = "Empate en el primer lugar" if res["es_empate"] else "Mejor selección por goles"
             self.lbl_resultado_destacado.setText(f"{etiqueta_ganador}: {ganadores}")
-            self.panel_grafico.graficar_barras(
+            graficos.actualizar_grafico_barras(
+                self.lienzos_graficos,
                 res["equipos_top"],
                 res["valores_top"],
                 f"Top {top_n} Selecciones por Goles",
-                "Selección",
-                "Goles",
             )
             archivos.registrar_consulta("mejor equipo por goles", len(res["ranking"]))
         elif idx == 1:
@@ -537,12 +512,11 @@ class DataLabGUI(QMainWindow):
             ganadores = ", ".join(res["mejores"]) if res["mejores"] else "Sin datos"
             etiqueta_ganador = "Empate en el primer lugar" if res["es_empate"] else "Mejor selección por partidos ganados"
             self.lbl_resultado_destacado.setText(f"{etiqueta_ganador}: {ganadores}")
-            self.panel_grafico.graficar_barras(
+            graficos.actualizar_grafico_barras(
+                self.lienzos_graficos,
                 res["equipos_top"],
                 res["valores_top"],
                 f"Top {top_n} Selecciones por Partidos Ganados",
-                "Selección",
-                "Victorias",
             )
             archivos.registrar_consulta("mejor equipo por partidos ganados", len(res["ranking"]))
         else:
@@ -556,14 +530,21 @@ class DataLabGUI(QMainWindow):
                 f"Total goles: {agr['total_goles']} | Jugada regular: {agr['jugada_regular']} ({agr['porcentaje_jugada_regular']}%) | "
                 f"Penaltis: {agr['penaltis']} ({agr['porcentaje_penaltis']}%) | Autogoles: {agr['autogoles']} ({agr['porcentaje_autogoles']}%)"
             )
-            torneos = analisis.goles_por_torneo(self.df)
-            graficos.actualizar_grafico_lineas(
+            graficos.actualizar_grafico_barras(
                 self.lienzos_graficos,
-                torneos["etiquetas"],
-                torneos["valores"],
-                "Evolución Histórica de Goles por Mundial",
+                agr["selecciones"][:top_n],
+                agr["goles"][:top_n],
+                f"Top {top_n} Goles por Selección",
             )
             archivos.registrar_consulta("goles por selección", len(agr["ranking"]))
+
+        torneos = analisis.goles_por_torneo(self.df)
+        graficos.actualizar_grafico_lineas(
+            self.lienzos_graficos,
+            torneos["etiquetas"],
+            torneos["valores"],
+            "Evolución Histórica de Goles por Mundial",
+        )
 
         self._cargar_historial()
 
