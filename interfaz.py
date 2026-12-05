@@ -153,6 +153,9 @@ class DataLabGUI(QMainWindow):
 
         self.input_busqueda = QLineEdit()
         self.input_busqueda.setPlaceholderText("Buscar jugador, selección, torneo, partido...")
+        self.input_busqueda = QLineEdit()
+        self.input_busqueda.setPlaceholderText("Buscar jugador, selección, torneo, partido...")
+        self.input_busqueda.returnPressed.connect(self._aplicar_filtros_explorador)
         self.combo_columna = QComboBox()
         self.combo_columna.addItem("Todas")
         if not self.df.empty:
@@ -475,9 +478,18 @@ class DataLabGUI(QMainWindow):
         self._aplicar_filtros_explorador()
 
     def _actualizar_estadisticas(self, usar_filtro=False):
-        if usar_filtro and self.resultado_actual["filas"]:
-            resumen = analisis.generar_resumen_dataset(self.resultado_actual["filas"])
-            stats = analisis.estadisticas_basicas(self.resultado_actual["filas"])
+        if usar_filtro:
+            if not self.resultado_actual["filas"]:
+                QMessageBox.information(
+                    self,
+                    "Filtro sin resultados",
+                    "El filtro actual no tiene registros. Se mostrarán las estadísticas del dataset completo.",
+                )
+                resumen = self.resumen
+                stats = analisis.estadisticas_basicas(self.df)
+            else:
+                resumen = analisis.generar_resumen_dataset(self.resultado_actual["filas"])
+                stats = analisis.estadisticas_basicas(self.resultado_actual["filas"])
         else:
             resumen = self.resumen
             stats = analisis.estadisticas_basicas(self.df)
